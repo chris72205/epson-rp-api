@@ -18,7 +18,7 @@ import queue
 import re
 import threading
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pika
 import pika.exceptions
@@ -48,8 +48,11 @@ def connection_factory(url):
     return lambda: pika.BlockingConnection(pika.URLParameters(url))
 
 
+_PAPER_EVENTS = {"ok": "paper_ok", "near_end": "paper_low", "out": "out_of_paper"}
+
+
 def _now():
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+    return datetime.now(UTC).isoformat(timespec="seconds")
 
 
 class _BrokerThread(threading.Thread):
@@ -305,8 +308,6 @@ class PrinterStateMonitor(threading.Thread):
     skipped without updating state: unknown is not a transition.
     """
 
-    _PAPER_EVENTS = {"ok": "paper_ok", "near_end": "paper_low", "out": "out_of_paper"}
-
     def __init__(self, printer_manager, publisher, printer_name="receipt", interval=30.0):
         super().__init__(daemon=True, name="printer-monitor")
         self.pm = printer_manager
@@ -344,7 +345,7 @@ class PrinterStateMonitor(threading.Thread):
             return
         else:
             availability = "online" if status["online"] else "offline"
-            paper = self._PAPER_EVENTS.get(status["paper"])  # None for "unknown"
+            paper = _PAPER_EVENTS.get(status["paper"])  # None for "unknown"
         prev_availability, prev_paper = self._prev or (None, None)
         # The first successful sample publishes the current state once as
         # a startup baseline; after that, only transitions.
