@@ -2,7 +2,7 @@ import threading
 import uuid
 from collections import OrderedDict
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 QUEUED = "queued"
 PRINTING = "printing"
@@ -13,7 +13,7 @@ TERMINAL_STATUSES = (DONE, FAILED)
 
 
 def _now():
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+    return datetime.now(UTC).isoformat(timespec="seconds")
 
 
 def new_job_id():

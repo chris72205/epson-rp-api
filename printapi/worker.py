@@ -7,14 +7,10 @@ from escpos.exceptions import DeviceNotFoundError, USBNotFoundError
 from .jobs import DONE, FAILED, PRINTING
 from .render import render
 
-try:
-    from usb.core import USBError
-except ImportError:  # pragma: no cover - pyusb is always installed in practice
-    class USBError(Exception):
-        pass
-
 _STOP = object()
-TRANSIENT_ERRORS = (USBError, USBNotFoundError, DeviceNotFoundError)
+# OSError covers both transports' I/O failures: pyusb's USBError subclasses
+# it, as do socket timeouts, resets, and broken pipes on the network.
+TRANSIENT_ERRORS = (OSError, USBNotFoundError, DeviceNotFoundError)
 
 log = logging.getLogger(__name__)
 
@@ -76,9 +72,10 @@ class PrintWorker(threading.Thread):
         try:
             self._attempt(job_id)
         except TRANSIENT_ERRORS:
-            # One retry with a completely fresh USB session covers transient
-            # enumeration hiccups after replugs or power cycles.
-            log.info("job %s hit a USB error, retrying once", job_id)
+            # One retry with a completely fresh session covers transient
+            # hiccups: USB enumeration after replugs or power cycles, or a
+            # dropped TCP connection.
+            log.info("job %s hit a connection error, retrying once", job_id)
             time.sleep(self.retry_delay)
             self._attempt(job_id)
 

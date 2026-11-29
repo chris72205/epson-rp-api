@@ -96,6 +96,25 @@ def test_transient_usb_error_retries_and_succeeds(harness):
     assert fake_pm.printer.textln.call_count == 2
 
 
+def test_transient_network_error_retries_and_succeeds(harness):
+    client, store, _, fake_pm = harness
+    fake_pm.printer.textln.side_effect = [ConnectionResetError("reset"), None]
+    resp = post_print(client, {"type": "text", "content": "x"})
+    job_id = resp.get_json()["id"]
+    assert wait_for(lambda: store.get(job_id)["status"] == "done")
+    assert fake_pm.printer.textln.call_count == 2
+
+
+def test_persistent_network_error_fails_job_after_one_retry(harness):
+    client, store, _, fake_pm = harness
+    fake_pm.printer.textln.side_effect = TimeoutError("timed out")
+    resp = post_print(client, {"type": "text", "content": "x"})
+    job_id = resp.get_json()["id"]
+    assert wait_for(lambda: store.get(job_id)["status"] == "failed")
+    assert "TimeoutError" in store.get(job_id)["error"]
+    assert fake_pm.printer.textln.call_count == 2
+
+
 def test_queue_full_returns_503(fake_pm):
     # No worker draining the queue, so it fills up.
     config = Config(fake=True)

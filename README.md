@@ -1,7 +1,10 @@
 # epson-rp-api
 
-HTTP JSON API for printing to a USB-connected **Epson TM-T88VI** receipt printer from a
-**Raspberry Pi Zero W**, with an optional RabbitMQ intake + status event stream. Print jobs
+HTTP JSON API for printing to an **Epson TM-T88VI** receipt printer, with an optional
+RabbitMQ intake + status event stream. The printer is reached either over USB (from a
+**Raspberry Pi Zero W** plugged into it) or over the network via its Ethernet port, in
+which case the service can run on any host on the LAN — see
+[Network printing](#network-printing). Print jobs
 are queued in memory and printed sequentially by a background worker. No authentication —
 intended for a private LAN only.
 
@@ -20,7 +23,7 @@ If you copy the project over instead of cloning, exclude any local `venv/`
 (`rsync -a --exclude venv ...`) — a venv built on another machine won't run on the Pi.
 The installer detects and rebuilds a broken venv either way.
 
-Verify the printer is visible first: `lsusb | grep 04b8` (expected: `04b8:0202`).
+For USB, verify the printer is visible first: `lsusb | grep 04b8` (expected: `04b8:0202`).
 
 Deploying updates: `git pull && sudo systemctl restart epson-rp-api`
 (re-run `install.sh` only when `requirements.txt` changed). Logs: `journalctl -u epson-rp-api -f`.
@@ -181,14 +184,70 @@ Environment variables (for the service, set them in `/etc/default/epson-rp-api`)
 | `PRINTER_PROFILE` | `TM-T88V` | escpos capability profile (no VI entry; V is command-compatible) |
 | `PAPER_WIDTH_DOTS` | `512` | 80 mm paper at 180 dpi |
 | `USB_TIMEOUT_MS` | `5000` | |
+| `PRINTER_HOST` | unset | Printer IP or hostname; set it to print over the network instead of USB |
+| `PRINTER_PORT` | `9100` | Raw ESC/POS TCP port on the printer |
+| `PRINTER_NETWORK_TIMEOUT` | `10` | Socket timeout in seconds (connect, send, and status reads) |
 | `HOST` / `PORT` | `0.0.0.0` / `8080` | |
 | `QUEUE_MAX` / `HISTORY_MAX` | `50` / `100` | |
 | `LOG_LEVEL` | `INFO` | |
-| `PRINTER_FAKE` | unset | `1` = no USB; jobs go to an in-memory dummy (for development) |
+| `PRINTER_FAKE` | unset | `1` = no printer; jobs go to an in-memory dummy (for development) |
 | `RABBITMQ_URL` | unset | AMQP URL; unset disables RabbitMQ entirely |
 | `RABBITMQ_JOB_QUEUE` | `print-jobs` | Durable queue consumed for print jobs |
 | `RABBITMQ_POLL_INTERVAL` | `30` | Printer state poll interval (seconds) |
 | `PRINTER_NAME` | `receipt` | `<name>` segment of `printer.<name>.*` routing keys |
+
+## Network printing
+
+The TM-T88VI accepts the same raw ESC/POS stream on TCP port 9100 of its Ethernet
+interface, so no computer needs to be cabled to it. Set `PRINTER_HOST` to the printer's
+address and the service uses the network; leave it unset and it uses USB.
+
+```sh
+# /etc/default/epson-rp-api
+PRINTER_HOST=192.168.1.50
+```
+
+- Give the printer a fixed address (a DHCP reservation or a static IP) so `PRINTER_HOST`
+  stays valid. The printer can print a status sheet showing its current network settings.
+- The printer serves one raw TCP connection at a time. The service connects per job and
+  per status query and disconnects afterward, but another client holding port 9100 open
+  will block it.
+- Status reporting (`/status`, paper and cover events) works the same as over USB.
+- The udev rule and `plugdev` group that `install.sh` sets up are only needed for USB;
+  they are harmless when printing over the network.
+
+## Docker
+
+For network printing, the service can run as a container on any Docker host that can reach
+the printer. Each release publishes a multi-arch image (`linux/amd64`, `linux/arm64`) to
+`ghcr.io/chris72205/epson-rp-api`, tagged with the version and `latest`.
+
+```sh
+docker run -d --name epson-rp-api --restart unless-stopped \
+  -p 8080:8080 -e PRINTER_HOST=192.168.1.50 \
+  ghcr.io/chris72205/epson-rp-api:latest
+```
+
+Or with Compose — a commented example lives at
+[`deploy/docker-compose.example.yml`](deploy/docker-compose.example.yml):
+
+```yaml
+services:
+  epson-rp-api:
+    image: ghcr.io/chris72205/epson-rp-api:latest
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      PRINTER_HOST: 192.168.1.50
+      # RABBITMQ_URL: amqp://user:pass@rabbitmq:5672/
+```
+
+All variables from [Configuration](#configuration) apply. The image has no USB support —
+USB deployments keep using `deploy/install.sh` on the Pi. The container's health check only
+confirms the HTTP service answers; printer state is in the `GET /status` body.
+
+To build locally: `docker build -t epson-rp-api .`
 
 ## Development
 
@@ -203,11 +262,11 @@ treat a lost job as retryable.
 
 ## On-device verification checklist
 
-1. `lsusb | grep 04b8` shows `04b8:0202`.
+1. USB: `lsusb | grep 04b8` shows `04b8:0202`. Network: `nc -vz <printer-ip> 9100` connects.
 2. `curl -X POST http://localhost:8080/print/test` — full test receipt prints, then cuts.
-3. `curl http://localhost:8080/status` — try with cover open, paper out, and unplugged; the
-   `printer` object should reflect each state.
-4. Unplug and replug the printer, then print again — the per-job USB connection recovers
+3. `curl http://localhost:8080/status` — try with cover open, paper out, and unplugged (USB
+   or Ethernet cable); the `printer` object should reflect each state.
+4. Unplug and replug the printer, then print again — the per-job connection recovers
    without a service restart.
 5. Fire several jobs quickly and watch `GET /jobs` progress through the statuses.
 6. With RabbitMQ configured: publish a job message to the `print-jobs` exchange and watch
@@ -219,6 +278,9 @@ treat a lost job as retryable.
 - **`USBNotFoundError` / job error "printer not connected"** — check the cable and `lsusb`;
   confirm the udev rule is installed (`ls /etc/udev/rules.d/99-epson-tm.rules`) and that you
   replugged after installing it.
+- **Network printer: job error "printer not connected"** — the TCP connect to
+  `PRINTER_HOST:PRINTER_PORT` failed. Check the address with `nc -vz <printer-ip> 9100`,
+  confirm the printer kept its IP, and make sure no other client is holding the port open.
 - **Permission denied opening USB** — the service user must be in the `plugdev` group
   (`groups pi`), and the udev rule must match your `lsusb` IDs.
 - **Kernel `usblp` driver claims the printer** (`/dev/usb/lp0` exists and prints fail) —

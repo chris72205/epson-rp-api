@@ -221,7 +221,7 @@ def test_duplicate_job_id_acked_and_dropped():
 
 
 def test_local_queue_full_nacks_with_requeue():
-    consumer, store, work_queue = make_consumer(queue_max=1)
+    consumer, store, _ = make_consumer(queue_max=1)
     channel = FakeChannel()
 
     consumer._on_message(channel, 1, job_message())

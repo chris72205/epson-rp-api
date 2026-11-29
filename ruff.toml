@@ -1,0 +1,14 @@
+# Oldest supported interpreter: Raspberry Pi OS Bookworm ships Python 3.11.
+target-version = "py311"
+line-length = 100
+
+[lint]
+ignore = [
+    # Broad catches are deliberate at thread and request boundaries: one
+    # failed job or status query must never take down the worker, the
+    # monitor, or the HTTP handler.
+    "BLE001",
+    # Best-effort cleanup (closing a printer or AMQP connection that is
+    # already gone) has nothing useful to log.
+    "S110",
+]

@@ -13,7 +13,7 @@ from printapi.worker import PrintWorker
 
 
 class FakePrinterManager:
-    """Same two-method surface as PrinterManager, no USB."""
+    """Same two-method surface as PrinterManager, no real device."""
 
     def __init__(self):
         self.printer = MagicMock()

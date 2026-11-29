@@ -1,10 +1,14 @@
-"""Single owner of the USB printer device.
+"""Single owner of the printer device.
 
-Every USB access goes through PrinterManager: the worker holds the lock for
-a whole job via session(); GET /status grabs it with a short timeout so
+Every printer access goes through PrinterManager: the worker holds the lock
+for a whole job via session(); GET /status grabs it with a short timeout so
 status queries never wedge behind a long print job. The connection is opened
-fresh per use — enumeration is fast and a fresh handle self-heals after
-cable pulls or printer power cycles.
+fresh per use — USB enumeration and TCP connects are fast, and a fresh handle
+self-heals after cable pulls or printer power cycles. It also keeps the
+printer's single raw-TCP connection slot free between jobs.
+
+The transport is the network (raw ESC/POS over TCP) when printer_host is
+configured, and USB otherwise.
 """
 
 import threading
@@ -38,6 +42,15 @@ class PrinterManager:
             from escpos.printer import Dummy
 
             return Dummy(profile=self._cfg.profile)
+        if self._cfg.printer_host:
+            from escpos.printer import Network
+
+            return Network(
+                self._cfg.printer_host,
+                port=self._cfg.printer_port,
+                timeout=self._cfg.network_timeout,
+                profile=self._cfg.profile,
+            )
         from escpos.printer import Usb
 
         return Usb(
