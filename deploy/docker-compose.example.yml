@@ -1,0 +1,25 @@
+# Example Compose file for running the print API against a network-attached
+# printer. Copy it to the Docker host as docker-compose.yml, set PRINTER_HOST,
+# then: docker compose up -d
+#
+# The image has no USB support; USB deployments use deploy/install.sh instead.
+
+services:
+  epson-rp-api:
+    # Pin a release version (e.g. :0.3.0) for repeatable deployments.
+    image: ghcr.io/chris72205/epson-rp-api:latest
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      # Printer IP or hostname. Give the printer a DHCP reservation or a
+      # static IP so this stays valid.
+      PRINTER_HOST: 192.168.1.50
+      # PRINTER_PORT: "9100"
+      # PRINTER_NETWORK_TIMEOUT: "10"
+      # LOG_LEVEL: INFO
+
+      # Optional RabbitMQ intake and status events.
+      # RABBITMQ_URL: amqp://user:password@rabbitmq:5672/
+      # RABBITMQ_JOB_QUEUE: print-jobs
+      # PRINTER_NAME: receipt

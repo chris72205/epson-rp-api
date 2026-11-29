@@ -1,0 +1,17 @@
+# Only requirements.txt and printapi/ are needed in the image.
+.git/
+.github/
+.pytest_cache/
+.ruff_cache/
+venv/
+tests/
+docs/
+examples/
+deploy/
+**/__pycache__/
+**/*.pyc
+*.md
+.DS_Store
+requirements-dev.txt
+Dockerfile
+.dockerignore
