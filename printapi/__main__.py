@@ -62,12 +62,10 @@ def main():
 
     app = create_app(config, store, work_queue, printer_manager)
     log.info(
-        "serving on %s:%s (printer %04x:%04x%s)",
+        "serving on %s:%s (printer: %s)",
         config.host,
         config.port,
-        config.usb_vendor,
-        config.usb_product,
-        ", FAKE mode" if config.fake else "",
+        config.printer_target,
     )
     waitress.serve(app, host=config.host, port=config.port, threads=4)
 

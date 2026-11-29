@@ -15,6 +15,11 @@ class Config:
     profile: str = "TM-T88V"
     paper_width_dots: int = 512
     usb_timeout_ms: int = 5000
+    # Set printer_host to print over the network (raw ESC/POS on TCP 9100)
+    # instead of USB. Distinct from host/port below, which are the HTTP bind.
+    printer_host: str = ""
+    printer_port: int = 9100
+    network_timeout: float = 10.0
     host: str = "0.0.0.0"
     port: int = 8080
     queue_max: int = 50
@@ -26,6 +31,15 @@ class Config:
     rabbitmq_poll_interval: float = 30.0
     printer_name: str = "receipt"
 
+    @property
+    def printer_target(self):
+        """Human-readable description of where print jobs go, for logs."""
+        if self.fake:
+            return "fake"
+        if self.printer_host:
+            return f"network {self.printer_host}:{self.printer_port}"
+        return f"usb {self.usb_vendor:04x}:{self.usb_product:04x}"
+
     @classmethod
     def from_env(cls, env=None):
         env = os.environ if env is None else env
@@ -35,6 +49,9 @@ class Config:
             profile=env.get("PRINTER_PROFILE", "TM-T88V"),
             paper_width_dots=int(env.get("PAPER_WIDTH_DOTS", "512")),
             usb_timeout_ms=int(env.get("USB_TIMEOUT_MS", "5000")),
+            printer_host=env.get("PRINTER_HOST", "").strip(),
+            printer_port=int(env.get("PRINTER_PORT", "9100")),
+            network_timeout=float(env.get("PRINTER_NETWORK_TIMEOUT", "10")),
             host=env.get("HOST", "0.0.0.0"),
             port=int(env.get("PORT", "8080")),
             queue_max=int(env.get("QUEUE_MAX", "50")),
